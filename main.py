@@ -15,6 +15,9 @@
 #     candles: EMA(24) < EMA(96) OR the close is at least 1.5% below the
 #     close 48 steps ago. Requiring 3 confirmations stops one noisy candle
 #     from dumping a good position.
+#   - After a sell, do not re-buy the same asset for 24 candles (6h): an
+#     exit in chop is usually followed by a whipsaw, and re-entering at once
+#     would pay the 0.3% fee twice for the same move.
 #   - No trade before step 98 (the slow EMA and the 48-step lookback need
 #     warm-up), at most one pending order per asset, at most three positions.
 #
@@ -53,6 +56,7 @@ MOM_LOOKBACK = 48    # 12 hours
 HYST_BP = 150        # 1.5% hysteresis band, in basis points
 EXIT_CONFIRM = 3     # consecutive candles the exit signal must hold
 BUY_PCT = 33         # percent of total holdings per buy
+COOLDOWN_STEPS = 24  # candles (6h) after a sell before re-buying an asset
 
 HOLD = {"action": "hold"}
 
@@ -67,6 +71,7 @@ class Bot:
         self.held = {}        # asset -> bool, position filled and not sold
         self.pend = {}        # asset -> (side, t, amount): buy spend or sell qty
         self.exit_streak = {}  # asset -> consecutive candles with exit signal
+        self.last_sell_step = {}  # asset -> candle index of its last sell
         self.bal = PBTC       # BTC balance, pBTC
         self.pos = {}         # asset -> quantity, 10^-12 units
         self.last_close = {}  # asset -> latest close, pBTC
@@ -147,6 +152,9 @@ class Bot:
         )
 
         if not self.held.get(asset, False):
+            last_sell = self.last_sell_step.get(asset)
+            if last_sell is not None and len(hist) - last_sell < COOLDOWN_STEPS:
+                return HOLD
             if trend_up and mom_up:
                 reserved = sum(
                     amt for side, _, amt in self.pend.values() if side == "buy"
@@ -168,6 +176,10 @@ class Bot:
             if qty > 0:
                 self.pend[asset] = ("sell", candle["t"], qty)
                 self.exit_streak[asset] = 0
+                # Cooldown: do not re-buy this asset for COOLDOWN_STEPS
+                # candles, so a whipsaw exit cannot be re-entered at once
+                # and pay the 0.3% fee twice in chop.
+                self.last_sell_step[asset] = len(hist)
                 return {"action": "sell", "pct": 100}
         return HOLD
 

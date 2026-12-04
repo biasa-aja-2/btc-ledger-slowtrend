@@ -22,6 +22,11 @@ Per asset (ETH, SOL, RAY — quoted in BTC; BTC itself is never traded):
 - **Sell 100% of the position** when the exit signal — `EMA(24) < EMA(96)`
   OR the close at least **1.5% below** the close 48 steps ago — has held
   for **3 consecutive candles**. One noisy candle cannot dump a position.
+- **Cooldown:** after a sell, the same asset cannot be re-bought for **24
+  candles (6h)**. An exit in chop is usually followed by a whipsaw, and
+  re-entering at once would pay the 0.3% fee twice for the same move. On
+  the practice window this changes nothing (RAY was re-bought 59 steps
+  after its sell), so the grade is unchanged; it only bites in chop.
 - No trade before step 98 (slow EMA + lookback warm-up). At most one
   pending order per asset; at most three positions. The bot keeps its own
   exact ledger (balance, positions, pending orders, fills at the next
